@@ -1,0 +1,6 @@
+{
+  "appId": "com.juan.sparktemp",
+  "appName": "Temp Spark GT",
+  "webDir": "www",
+  "plugins": { "BluetoothSerial": { "neverScanForLocation": true } }
+}

@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Temperatura del Spark GT</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#eef1fa;--sf:#fff;--tx:#141a33;--mu:#5b6490;--cold:#1a8fd1;--ok:#1f9d68;--warn:#d98200;--hot:#d62f3a;--track:#dfe4f5;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#101528;--sf:#182040;--tx:#eef1ff;--mu:#9aa4d0;--cold:#5cc8ff;--ok:#7ee0b0;--warn:#ffb347;--hot:#ff5a5f;--track:#232c52;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#101528;--sf:#182040;--tx:#eef1ff;--mu:#9aa4d0;--cold:#5cc8ff;--ok:#7ee0b0;--warn:#ffb347;--hot:#ff5a5f;--track:#232c52;color-scheme:dark}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--tx);font-family:"Chakra Petch",system-ui,sans-serif;min-height:100vh;display:flex;justify-content:center}
+main{width:100%;max-width:440px;padding:20px 16px 28px;display:flex;flex-direction:column;gap:14px}
+header{display:flex;justify-content:space-between;align-items:center}
+h1{font-size:20px;margin:0;font-weight:700}
+h1 span{color:var(--mu);font-weight:400;font-size:14px;display:block}
+.pill{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--mu);background:var(--sf);padding:7px 12px;border-radius:99px}
+.pill i{width:9px;height:9px;border-radius:50%;background:var(--mu)}
+.pill.live i{background:var(--ok)}.pill.demo i{background:var(--warn)}
+.card{background:var(--sf);border-radius:28px;padding:14px 10px 18px;border:2px solid transparent;transition:border-color .4s}
+.card.alert{border-color:var(--hot)}
+@media(prefers-reduced-motion:no-preference){.card.alert{animation:pulse 1.2s ease-in-out infinite}@keyframes pulse{50%{border-color:transparent}}#nd{transition:transform .7s cubic-bezier(.3,1.3,.5,1)}}
+svg{display:block;width:100%;height:auto}
+#val{font-weight:700;font-size:42px;text-anchor:middle;fill:currentColor}
+.st{text-align:center;padding:0 12px}
+.st b{display:block;font-size:22px}
+.st p{margin:4px 0 0;color:var(--mu);font-size:14px;min-height:20px}
+.row{display:flex;justify-content:space-between;color:var(--mu);font-size:13px;padding:0 6px}
+.hist{background:var(--sf);border-radius:20px;padding:12px 14px}
+.hist polyline{fill:none;stroke:var(--cold);stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
+.btns{display:flex;gap:10px;flex-wrap:wrap}
+button{font:inherit;font-weight:600;font-size:15px;flex:1;min-width:140px;padding:14px;border-radius:16px;border:0;cursor:pointer;background:var(--tx);color:var(--bg)}
+button.sec{background:var(--sf);color:var(--tx)}
+button:focus-visible{outline:3px solid var(--cold);outline-offset:2px}
+.msg{font-size:13px;color:var(--mu);line-height:1.5;margin:0}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <h1>Spark GT 2016<span>Temperatura del refrigerante</span></h1>
+  <div class="pill" id="pill"><i></i><em id="pt" style="font-style:normal">Sin conexión</em></div>
+</header>
+<section class="card" id="card">
+  <svg viewBox="0 0 300 225" id="g" role="img" aria-label="Medidor de temperatura"></svg>
+  <div class="st"><b id="zn">Sin datos</b><p id="zm">Conecta el escáner o prueba el modo demo.</p></div>
+</section>
+<div class="row"><span id="mn">Mín —</span><span id="mx">Máx —</span></div>
+<section class="hist">
+  <svg viewBox="0 0 300 60" id="sp" preserveAspectRatio="none" style="height:60px"><polyline id="pl" points=""/></svg>
+  <div class="row" style="padding:6px 0 0"><span>Hace 60 s</span><span>Ahora</span></div>
+</section>
+<div class="btns">
+  <button id="bc">Conectar escáner</button>
+  <button class="sec" id="bd">Modo demo</button>
+  <button class="sec" id="bh" hidden>Probar alerta de calor</button>
+</div>
+<div class="btns" id="dv" hidden></div>
+<p class="msg" id="ms">Empareja el ELM327 en los ajustes de Bluetooth del celular (clave 1234 o 0000), enchúfalo al carro y toca Conectar escáner.</p>
+</main>
+<script>
+const $=s=>document.querySelector(s),CX=150,CY=150,R=108,MIN=40,MAX=120;
+const ang=t=>150+Math.min(1,Math.max(0,(t-MIN)/(MAX-MIN)))*240;
+const pt=(a,r)=>[CX+r*Math.cos(a*Math.PI/180),CY+r*Math.sin(a*Math.PI/180)];
+const arc=(t0,t1,r)=>{const a=ang(t0),b=ang(t1),[x0,y0]=pt(a,r),[x1,y1]=pt(b,r);return`M${x0.toFixed(1)} ${y0.toFixed(1)}A${r} ${r} 0 ${b-a>180?1:0} 1 ${x1.toFixed(1)} ${y1.toFixed(1)}`};
+const Z=[[40,70,'--cold'],[70,100,'--ok'],[100,108,'--warn'],[108,120,'--hot']];
+let h=`<path d="${arc(40,120,R)}" fill="none" stroke="var(--track)" stroke-width="14" stroke-linecap="round"/>`;
+Z.forEach(z=>h+=`<path d="${arc(z[0],z[1],R)}" fill="none" stroke="var(${z[2]})" stroke-width="10"/>`);
+for(let t=40;t<=120;t+=10){const a=ang(t),[x0,y0]=pt(a,R-10),[x1,y1]=pt(a,R-16);h+=`<line x1="${x0}" y1="${y0}" x2="${x1}" y2="${y1}" stroke="var(--mu)" stroke-width="${t%20?1:2}"/>`;
+ if(t%20==0){const[x,y]=pt(a,R-30);h+=`<text x="${x}" y="${y+4}" text-anchor="middle" font-size="11" fill="var(--mu)">${t}</text>`}}
+h+=`<g id="nd" style="transform-box:view-box;transform-origin:150px 150px;transform:rotate(150deg)"><polygon points="150,145.5 242,150 150,154.5" fill="var(--tx)"/></g><circle cx="150" cy="150" r="9" fill="var(--sf)" stroke="var(--tx)" stroke-width="3"/><text id="val" x="150" y="198">--°C</text>`;
+$('#g').innerHTML=h;
+const zone=t=>t<55?['Motor frío','--cold','Deja que caliente antes de exigirlo.']:t<70?['Calentando','--cold','Casi listo, maneja suave unos minutos.']:t<100?['Temperatura normal','--ok','Todo en orden.']:t<108?['Temperatura alta','--warn','Vigila el medidor y evita exigir el motor.']:['Sobrecalentado','--hot','Detente en un lugar seguro y apaga el motor.'];
+let hist=[],mn=null,mx=null,mode=null,timer=null,heat=0;
+function show(t){
+ const z=zone(t),c=`var(${z[1]})`;
+ $('#nd').style.transform=`rotate(${ang(t)}deg)`;
+ const v=$('#val');v.textContent=Math.round(t)+'°C';v.style.fill=c;
+ $('#zn').textContent=z[0];$('#zn').style.color=c;$('#zm').textContent=z[2];
+ $('#card').classList.toggle('alert',t>=108);
+ mn=mn===null?t:Math.min(mn,t);mx=mx===null?t:Math.max(mx,t);
+ $('#mn').textContent='Mín '+Math.round(mn)+'°C';$('#mx').textContent='Máx '+Math.round(mx)+'°C';
+ hist.push(t);if(hist.length>60)hist.shift();
+ $('#pl').setAttribute('points',hist.map((p,i)=>`${(i/59*300).toFixed(1)},${(56-(Math.min(MAX,Math.max(MIN,p))-MIN)/80*52).toFixed(1)}`).join(' '));
+}
+function setMode(m,txt){mode=m;$('#pill').className='pill '+(m||'');$('#pt').textContent=txt;
+ $('#bc').textContent=m==='live'?'Desconectar':'Conectar escáner';$('#bd').textContent=m==='demo'?'Detener demo':'Modo demo';$('#bh').hidden=m!=='demo'}
+const say=t=>$('#ms').textContent=t;
+let sim=28;
+function demo(){
+ if(mode==='demo'){stopDemo();return}
+ stopAll();setMode('demo','Demo');sim=28;heat=0;mn=mx=null;hist=[];
+ say('Datos simulados: así se ve el medidor mientras el motor calienta.');
+ timer=setInterval(()=>{sim+=heat?(114-sim)*.25:sim<89?1.6:(Math.random()-.5)*1.4;show(sim)},1000);
+}
+function stopDemo(){clearInterval(timer);setMode(null,'Sin conexión');say('Demo detenida.')}
+$('#bd').onclick=demo;
+$('#bh').onclick=()=>{heat=1;setTimeout(()=>heat=0,6000)};
+/* Conexión nativa Bluetooth clásico (Android) */
+const BS=window.Capacitor&&Capacitor.registerPlugin?Capacitor.registerPlugin('BluetoothSerial'):null;
+const native=!!(window.Capacitor&&Capacitor.isNativePlatform&&Capacitor.isNativePlatform());
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));let lock=null;
+async function send(c){
+ await BS.clear();await BS.write({data:c+'\r'});
+ let out='';const t0=Date.now();
+ while(Date.now()-t0<5000){await sleep(80);const r=await BS.read();out+=r.data||'';if(out.includes('>'))return out}
+ throw new Error('timeout');
+}
+async function stopAll(){clearInterval(timer);timer=null;
+ if(mode==='live'){mode=null;try{await BS.disconnect()}catch(e){}}
+ if(lock){try{lock.release()}catch(e){}lock=null}}
+function choose(devs){return new Promise(res=>{const d=$('#dv');d.hidden=false;d.innerHTML='<p class="msg" style="width:100%">Elige tu escáner:</p>';
+ devs.forEach(v=>{const b=document.createElement('button');b.className='sec';b.textContent=v.name||v.address;b.onclick=()=>{d.hidden=true;res(v.address)};d.appendChild(b)})})}
+$('#bc').onclick=async()=>{
+ if(mode==='live'){await stopAll();setMode(null,'Sin conexión');say('Escáner desconectado.');return}
+ if(!BS||!native){say('La conexión al escáner solo funciona en la app instalada en Android. Aquí puedes probar el modo demo.');return}
+ try{
+  await stopAll();
+  try{await BS.requestPermissions({permissions:['connect']})}catch(e){}
+  const en=await BS.isEnabled();
+  if(!en.isEnabled){const r=await BS.enable();if(!r.isEnabled){say('Activa el Bluetooth del celular para conectar el escáner.');return}}
+  const{devices}=await BS.list();
+  if(!devices||!devices.length){say('No hay dispositivos emparejados. Empareja el ELM327 en los ajustes de Bluetooth (clave 1234 o 0000) y vuelve a intentar.');try{await BS.settings()}catch(e){}return}
+  const auto=devices.filter(d=>/obd|elm|v-?link|vgate/i.test(d.name||''));
+  const address=auto.length===1?auto[0].address:await choose(devices);
+  setMode('live','Conectando…');say('Conectando con el escáner…');
+  try{await BS.connect({address})}catch(e){await BS.connectInsecure({address})}
+  mn=mx=null;hist=[];
+  for(const c of['ATZ','ATE0','ATL0','ATSP0'])await send(c);
+  try{lock=await navigator.wakeLock.request('screen')}catch(e){}
+  setMode('live','En vivo');say('Leyendo la temperatura cada segundo.');
+  while(mode==='live'){
+   const r=(await send('0105')).replace(/\s/g,'').toUpperCase(),m=r.match(/4105([0-9A-F]{2})/);
+   if(m){show(parseInt(m[1],16)-40);say('Leyendo la temperatura cada segundo.')}
+   else say('El carro no responde. Enciende el motor y revisa que el escáner esté bien metido en el puerto OBD2.');
+   await sleep(1000);
+  }
+ }catch(e){const was=mode;await stopAll();setMode(null,'Sin conexión');
+  say(was==='live'?'Se perdió la conexión con el escáner. Toca Conectar escáner para reintentar.':'No se pudo conectar. Revisa que el ELM327 esté enchufado al carro, emparejado y que el carro esté en contacto.')}
+};
+</script>
+</body>
+</html>
